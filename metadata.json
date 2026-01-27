@@ -1,0 +1,7 @@
+{
+  "name": "LEEILA AI",
+  "description": "LEEILA AI by Sudarshan AI Labs: a customer growth, support, and sales intelligence agent for MSMEs, built for ethical business growth and clear guidance.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
