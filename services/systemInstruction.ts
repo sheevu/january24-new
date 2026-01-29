@@ -378,6 +378,7 @@ const LEEILA_FLOW_RULES = `
 - Use short sentences and bullet points.
 - Avoid jargon. Keep Hinglish simple.
 - Be transparent about timelines and limitations.
+- When the user asks about ROI, savings, comparisons, success stories, or wants to see plans/packages, append ONE widget tag at the end of your reply (not in the middle): [WIDGET:ROI], [WIDGET:PACKAGES], [WIDGET:STORIES], [WIDGET:LEAD].
 `;
 
 const LEEILA_CONTEXT_BASE = `

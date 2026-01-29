@@ -2,6 +2,26 @@ import { GoogleGenAI } from '@google/genai';
 import type { Personality } from '../types';
 import { getSystemInstruction } from '../services/systemInstruction';
 
+const CHAT_MODEL = 'gemini-2.5-flash-preview-09-2025';
+const MAX_RETRIES = 5;
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+const withRetry = async <T>(fn: () => Promise<T>, retries = MAX_RETRIES): Promise<T> => {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt >= retries) break;
+      const delay = 400 * Math.pow(2, attempt) + Math.random() * 250;
+      await sleep(delay);
+    }
+  }
+  throw lastError;
+};
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
@@ -24,13 +44,13 @@ export default async function handler(req: any, res: any) {
   const ai = new GoogleGenAI({ apiKey });
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-pro-preview',
+    const response = await withRetry(() => ai.models.generateContent({
+      model: CHAT_MODEL,
       contents: prompt,
       config: {
         systemInstruction: getSystemInstruction(safePersonality),
       },
-    });
+    }));
     res.status(200).json({ text: response.text || '' });
   } catch (error) {
     console.error('Gemini API error:', error);

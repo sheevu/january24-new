@@ -1,8 +1,11 @@
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ChatInterface from './ChatInterface';
 import Sidebar from './Sidebar';
-import type { Personality } from '../types';
+import type { Personality, WidgetTrigger } from '../types';
+import SuccessStoriesCarousel from './SuccessStoriesCarousel';
+import LeadQualificationForm from './LeadQualificationForm';
+import { generateGrowthStrategy, generateRoiBreakdown } from '../services/geminiService';
 
 const AiAgents: React.FC = () => {
   const [personality] = useState<Personality>('friendly');
@@ -43,7 +46,24 @@ const AiAgents: React.FC = () => {
   });
   const [roiResult, setRoiResult] = useState<string | null>(null);
   const [savingsResult, setSavingsResult] = useState<string | null>(null);
+  const [roiNarrative, setRoiNarrative] = useState<string | null>(null);
+  const [roiNarrativeLoading, setRoiNarrativeLoading] = useState(false);
   const [toastIndex, setToastIndex] = useState(0);
+  const [showRoiWidget, setShowRoiWidget] = useState(true);
+  const [showStoriesWidget, setShowStoriesWidget] = useState(false);
+  const [showLeadWidget, setShowLeadWidget] = useState(false);
+  const [showPackagesWidget, setShowPackagesWidget] = useState(true);
+  const [strategyInputs, setStrategyInputs] = useState({
+    businessType: '',
+    revenue: '',
+  });
+  const [strategyResult, setStrategyResult] = useState<string | null>(null);
+  const [strategyLoading, setStrategyLoading] = useState(false);
+
+  const roiRef = useRef<HTMLDivElement>(null);
+  const storiesRef = useRef<HTMLDivElement>(null);
+  const leadRef = useRef<HTMLDivElement>(null);
+  const packagesRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -74,7 +94,7 @@ const AiAgents: React.FC = () => {
 
   const formatMoney = (value: number) => value.toLocaleString('en-IN', { maximumFractionDigits: 0 });
 
-  const handleRoiCalc = () => {
+  const handleRoiCalc = async () => {
     const revenue = Number(roiInputs.revenue.replace(/[^0-9.]/g, '')) || 0;
     const leads = Number(roiInputs.leads.replace(/[^0-9.]/g, '')) || 0;
     const uplift = selectedService?.uplift ?? 0.25;
@@ -84,6 +104,23 @@ const AiAgents: React.FC = () => {
     setRoiResult(
       `Aapke current snapshot ke basis par, estimated +₹${formatMoney(revenueGain)} monthly uplift aur +${leadGain} leads possible. ROI ~${roi.toFixed(1)}x (selected: ${selectedService?.name}).`
     );
+    setRoiNarrative(null);
+    setRoiNarrativeLoading(true);
+    try {
+      const narrative = await generateRoiBreakdown({
+        revenue: roiInputs.revenue,
+        leads: roiInputs.leads,
+        presence: roiInputs.presence,
+        pain: roiInputs.pain,
+        planName: selectedService?.name || 'Plan not selected',
+        uplift
+      }, personality);
+      setRoiNarrative(narrative);
+    } catch (error) {
+      setRoiNarrative('ROI explanation currently unavailable. Kripya thodi der baad try karein.');
+    } finally {
+      setRoiNarrativeLoading(false);
+    }
   };
 
   const handleSavingsCalc = () => {
@@ -106,6 +143,40 @@ const AiAgents: React.FC = () => {
     setCartItems(prev => prev.filter((_, i) => i !== index));
   };
 
+  const handleWidgetTrigger = useCallback((triggers: WidgetTrigger[]) => {
+    triggers.forEach((trigger) => {
+      if (trigger === 'roi') {
+        setShowRoiWidget(true);
+        roiRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (trigger === 'stories') {
+        setShowStoriesWidget(true);
+        storiesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (trigger === 'lead') {
+        setShowLeadWidget(true);
+        leadRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (trigger === 'packages') {
+        setShowPackagesWidget(true);
+        packagesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }, []);
+
+  const handleGenerateStrategy = async () => {
+    setStrategyResult(null);
+    setStrategyLoading(true);
+    try {
+      const result = await generateGrowthStrategy(strategyInputs.businessType, strategyInputs.revenue, personality);
+      setStrategyResult(result);
+    } catch (error) {
+      setStrategyResult('Strategy abhi generate nahi ho pa rahi. Kripya thodi der baad try karein.');
+    } finally {
+      setStrategyLoading(false);
+    }
+  };
+
   return (
     <section id="ai-agents" className="relative py-12">
       {/* Background Decor */}
@@ -114,7 +185,11 @@ const AiAgents: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4">
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-8 items-start">
           <div className="space-y-8 order-2 lg:order-1">
-            <ChatInterface personality={personality} onAddToCart={handleAddToCart} />
+            <ChatInterface
+              personality={personality}
+              onAddToCart={handleAddToCart}
+              onWidgetTrigger={handleWidgetTrigger}
+            />
 
             {/* Interactive Widgets */}
             <div className="bg-gray-900/60 border border-teal-500/20 rounded-[2rem] p-6 sm:p-8 shadow-2xl backdrop-blur-xl">
@@ -127,6 +202,34 @@ const AiAgents: React.FC = () => {
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
                   <span className="text-[10px] text-emerald-300 font-black uppercase tracking-widest">Optimized</span>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 mb-6 text-[10px] text-teal-300 uppercase tracking-[0.2em]">
+                <span className="text-gray-500">Smart Triggers:</span>
+                <button
+                  onClick={() => setShowRoiWidget(true)}
+                  className="px-3 py-1 rounded-full border border-teal-500/20 hover:border-teal-400 transition-all"
+                >
+                  ROI
+                </button>
+                <button
+                  onClick={() => setShowStoriesWidget(true)}
+                  className="px-3 py-1 rounded-full border border-teal-500/20 hover:border-teal-400 transition-all"
+                >
+                  Stories
+                </button>
+                <button
+                  onClick={() => setShowLeadWidget(true)}
+                  className="px-3 py-1 rounded-full border border-teal-500/20 hover:border-teal-400 transition-all"
+                >
+                  Lead Form
+                </button>
+                <button
+                  onClick={() => setShowPackagesWidget(true)}
+                  className="px-3 py-1 rounded-full border border-teal-500/20 hover:border-teal-400 transition-all"
+                >
+                  Compare Plans
+                </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -168,87 +271,144 @@ const AiAgents: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="bg-gray-950/50 border border-teal-500/10 rounded-2xl p-5 flex flex-col gap-4">
-                  <div>
-                    <p className="text-[11px] text-gray-500 uppercase tracking-[0.2em]">Business Snapshot</p>
-                    <p className="text-sm text-gray-300 mt-2">
-                      Apna current business view batayein, hum impact estimate karenge.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="text-xs text-gray-400">
-                      Monthly Revenue (₹)
+                <div className="flex flex-col gap-6">
+                  {showRoiWidget && (
+                    <div ref={roiRef} className="bg-gray-950/50 border border-teal-500/10 rounded-2xl p-5 flex flex-col gap-4">
+                      <div>
+                        <p className="text-[11px] text-gray-500 uppercase tracking-[0.2em]">Business Snapshot</p>
+                        <p className="text-sm text-gray-300 mt-2">
+                          Apna current business view batayein, hum impact estimate karenge.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="text-xs text-gray-400">
+                          Monthly Revenue (₹)
+                          <input
+                            value={roiInputs.revenue}
+                            onChange={(e) => setRoiInputs(prev => ({ ...prev, revenue: e.target.value }))}
+                            className="mt-2 w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+                            placeholder="e.g. 100000"
+                          />
+                        </label>
+                        <label className="text-xs text-gray-400">
+                          Monthly Leads
+                          <input
+                            value={roiInputs.leads}
+                            onChange={(e) => setRoiInputs(prev => ({ ...prev, leads: e.target.value }))}
+                            className="mt-2 w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+                            placeholder="e.g. 120"
+                          />
+                        </label>
+                        <label className="text-xs text-gray-400">
+                          Digital Presence
+                          <select
+                            value={roiInputs.presence}
+                            onChange={(e) => setRoiInputs(prev => ({ ...prev, presence: e.target.value }))}
+                            className="mt-2 w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+                          >
+                            <option value="none">None</option>
+                            <option value="basic">Basic</option>
+                            <option value="active">Active</option>
+                          </select>
+                        </label>
+                        <label className="text-xs text-gray-400">
+                          Main Pain Point
+                          <select
+                            value={roiInputs.pain}
+                            onChange={(e) => setRoiInputs(prev => ({ ...prev, pain: e.target.value }))}
+                            className="mt-2 w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+                          >
+                            <option value="leads">Leads</option>
+                            <option value="visibility">Visibility</option>
+                            <option value="trust">Trust</option>
+                            <option value="automation">Automation</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="rounded-xl border border-teal-500/10 bg-gray-900/40 p-3 text-xs text-gray-300">
+                        Selected plan: <span className="text-teal-300 font-semibold">{selectedService?.name}</span>
+                      </div>
+                      <div className="mt-1 flex flex-col sm:flex-row gap-3">
+                        <button
+                          onClick={handleRoiCalc}
+                          className="w-full sm:w-auto flex-1 px-5 py-3 bg-teal-500 text-gray-950 font-black rounded-xl text-xs uppercase tracking-widest hover:scale-[1.02] transition-all"
+                        >
+                          Calculate ROI
+                        </button>
+                        <button
+                          onClick={handleSavingsCalc}
+                          className="w-full sm:w-auto flex-1 px-5 py-3 bg-gray-900/60 border border-teal-500/30 text-teal-300 font-black rounded-xl text-xs uppercase tracking-widest hover:bg-teal-500/10 transition-all"
+                        >
+                          Check Savings
+                        </button>
+                      </div>
+                      {(roiResult || savingsResult) && (
+                        <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+                          <p>{roiResult || savingsResult}</p>
+                          {roiResult && savingsResult && <p className="mt-2">{savingsResult}</p>}
+                          {roiNarrativeLoading && <p className="mt-2 text-emerald-100">LEEILA is explaining ROI...</p>}
+                          {roiNarrative && <p className="mt-2 text-emerald-100">{roiNarrative}</p>}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="bg-gray-950/50 border border-teal-500/10 rounded-2xl p-5 flex flex-col gap-4">
+                    <div>
+                      <p className="text-[11px] text-gray-500 uppercase tracking-[0.2em]">AI Growth Strategy</p>
+                      <p className="text-sm text-gray-300 mt-2">
+                        Business type aur revenue ke basis par 3-step roadmap generate karein.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <input
-                        value={roiInputs.revenue}
-                        onChange={(e) => setRoiInputs(prev => ({ ...prev, revenue: e.target.value }))}
-                        className="mt-2 w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
-                        placeholder="e.g. 100000"
+                        value={strategyInputs.businessType}
+                        onChange={(e) => setStrategyInputs(prev => ({ ...prev, businessType: e.target.value }))}
+                        className="w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+                        placeholder="Business type (e.g. salon)"
                       />
-                    </label>
-                    <label className="text-xs text-gray-400">
-                      Monthly Leads
                       <input
-                        value={roiInputs.leads}
-                        onChange={(e) => setRoiInputs(prev => ({ ...prev, leads: e.target.value }))}
-                        className="mt-2 w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
-                        placeholder="e.g. 120"
+                        value={strategyInputs.revenue}
+                        onChange={(e) => setStrategyInputs(prev => ({ ...prev, revenue: e.target.value }))}
+                        className="w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+                        placeholder="Monthly revenue (₹)"
                       />
-                    </label>
-                    <label className="text-xs text-gray-400">
-                      Digital Presence
-                      <select
-                        value={roiInputs.presence}
-                        onChange={(e) => setRoiInputs(prev => ({ ...prev, presence: e.target.value }))}
-                        className="mt-2 w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
-                      >
-                        <option value="none">None</option>
-                        <option value="basic">Basic</option>
-                        <option value="active">Active</option>
-                      </select>
-                    </label>
-                    <label className="text-xs text-gray-400">
-                      Main Pain Point
-                      <select
-                        value={roiInputs.pain}
-                        onChange={(e) => setRoiInputs(prev => ({ ...prev, pain: e.target.value }))}
-                        className="mt-2 w-full rounded-xl border border-teal-500/20 bg-gray-900/60 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
-                      >
-                        <option value="leads">Leads</option>
-                        <option value="visibility">Visibility</option>
-                        <option value="trust">Trust</option>
-                        <option value="automation">Automation</option>
-                      </select>
-                    </label>
-                  </div>
-                  <div className="rounded-xl border border-teal-500/10 bg-gray-900/40 p-3 text-xs text-gray-300">
-                    Selected plan: <span className="text-teal-300 font-semibold">{selectedService?.name}</span>
-                  </div>
-                  <div className="mt-1 flex flex-col sm:flex-row gap-3">
+                    </div>
                     <button
-                      onClick={handleRoiCalc}
-                      className="w-full sm:w-auto flex-1 px-5 py-3 bg-teal-500 text-gray-950 font-black rounded-xl text-xs uppercase tracking-widest hover:scale-[1.02] transition-all"
+                      onClick={handleGenerateStrategy}
+                      disabled={strategyLoading}
+                      className="w-full px-5 py-3 bg-emerald-400 text-gray-950 font-black rounded-xl text-xs uppercase tracking-widest hover:scale-[1.02] transition-all disabled:opacity-60 disabled:scale-100"
                     >
-                      Calculate ROI
+                      {strategyLoading ? 'Generating Strategy...' : 'Generate ✨ AI Strategy'}
                     </button>
-                    <button
-                      onClick={handleSavingsCalc}
-                      className="w-full sm:w-auto flex-1 px-5 py-3 bg-gray-900/60 border border-teal-500/30 text-teal-300 font-black rounded-xl text-xs uppercase tracking-widest hover:bg-teal-500/10 transition-all"
-                    >
-                      Check Savings
-                    </button>
+                    {strategyResult && (
+                      <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-xs text-emerald-200 whitespace-pre-wrap">
+                        {strategyResult}
+                      </div>
+                    )}
                   </div>
-                  {(roiResult || savingsResult) && (
-                    <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-xs text-emerald-200">
-                      <p>{roiResult || savingsResult}</p>
-                      {roiResult && savingsResult && <p className="mt-2">{savingsResult}</p>}
+                </div>
+              </div>
+
+              {(showStoriesWidget || showLeadWidget) && (
+                <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {showStoriesWidget && (
+                    <div ref={storiesRef}>
+                      <SuccessStoriesCarousel />
+                    </div>
+                  )}
+                  {showLeadWidget && (
+                    <div ref={leadRef}>
+                      <LeadQualificationForm />
                     </div>
                   )}
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Services, Pricing, and Growth Impact */}
-            <div className="bg-gray-800/40 border border-teal-500/20 rounded-[2rem] sm:rounded-[2.5rem] p-6 sm:p-8 backdrop-blur-xl shadow-2xl">
+            {showPackagesWidget && (
+            <div ref={packagesRef} className="bg-gray-800/40 border border-teal-500/20 rounded-[2rem] sm:rounded-[2.5rem] p-6 sm:p-8 backdrop-blur-xl shadow-2xl">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-6 border-b border-teal-500/10 pb-4">
                 <h4 className="text-xs font-black text-white uppercase tracking-[0.3em]">
                   Services & Impact
@@ -314,6 +474,7 @@ const AiAgents: React.FC = () => {
                 ))}
               </div>
             </div>
+            )}
           </div>
 
           <div className="w-full order-1 lg:order-2 lg:sticky lg:top-24">

@@ -3,37 +3,111 @@ import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import type { Personality } from '../types';
 import { getSystemInstruction } from './systemInstruction';
 
+const CHAT_MODEL = 'gemini-2.5-flash-preview-09-2025';
+const LIVE_MODEL = 'gemini-2.5-flash-preview-09-2025';
+const MAX_RETRIES = 5;
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+const withRetry = async <T>(fn: () => Promise<T>, retries = MAX_RETRIES): Promise<T> => {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt >= retries) break;
+      const delay = 400 * Math.pow(2, attempt) + Math.random() * 250;
+      await sleep(delay);
+    }
+  }
+  throw lastError;
+};
+
+const generateWithClient = async (prompt: string, personality: Personality): Promise<string> => {
+  const clientKey = import.meta.env.VITE_API_KEY;
+  if (!clientKey) {
+    throw new Error('Missing VITE_API_KEY');
+  }
+  const ai = new GoogleGenAI({ apiKey: clientKey });
+  const response = await ai.models.generateContent({
+    model: CHAT_MODEL,
+    contents: prompt,
+    config: {
+      systemInstruction: getSystemInstruction(personality),
+    },
+  });
+  return response.text || '';
+};
+
+const generateWithApi = async (prompt: string, personality: Personality): Promise<string> => {
+  const response = await fetch('/api/gemini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, personality }),
+  });
+  if (!response.ok) {
+    const errorPayload = await response.json().catch(() => ({}));
+    console.error('Gemini API error:', errorPayload);
+    throw new Error('Gemini API error');
+  }
+  const data = await response.json();
+  return data.text || '';
+};
+
 export const sendTextToGemini = async (prompt: string, personality: Personality): Promise<string> => {
   try {
     const clientKey = import.meta.env.VITE_API_KEY;
     if (clientKey) {
-      const ai = new GoogleGenAI({ apiKey: clientKey });
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-pro-preview',
-        contents: prompt,
-        config: {
-          systemInstruction: getSystemInstruction(personality),
-        },
-      });
-      return response.text || 'Maaf kijiye, humari team abhi connect nahi kar pa rahi hai. Kripya thodi der mein koshish karein.';
+      const text = await withRetry(() => generateWithClient(prompt, personality));
+      return text || 'Maaf kijiye, humari team abhi connect nahi kar pa rahi hai. Kripya thodi der mein koshish karein.';
     }
 
-    const response = await fetch('/api/gemini', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, personality }),
-    });
-    if (!response.ok) {
-      const errorPayload = await response.json().catch(() => ({}));
-      console.error('Gemini API error:', errorPayload);
-      return 'Technical issue detected. LEEILA AI is working on it.';
-    }
-    const data = await response.json();
-    return data.text || 'Maaf kijiye, humari team abhi connect nahi kar pa rahi hai. Kripya thodi der mein koshish karein.';
+    const text = await withRetry(() => generateWithApi(prompt, personality));
+    return text || 'Maaf kijiye, humari team abhi connect nahi kar pa rahi hai. Kripya thodi der mein koshish karein.';
   } catch (error) {
     console.error('Gemini API error:', error);
     return 'Technical issue detected. LEEILA AI is working on it.';
   }
+};
+
+export const generateGrowthStrategy = async (businessType: string, revenue: string, personality: Personality): Promise<string> => {
+  const prompt = `
+User wants a 3-step AI Growth Strategy roadmap.
+Business type: ${businessType || 'Not provided'}
+Monthly revenue: ${revenue || 'Not provided'}
+
+Instructions:
+- Provide exactly 3 steps in bullet format.
+- Each step should have a short title + 1-2 lines in Hinglish.
+- Be practical, MSME-friendly, and outcome-focused.
+- Do NOT ask follow-up questions.
+- Do NOT include any widget tags.
+`;
+  return sendTextToGemini(prompt, personality);
+};
+
+export const generateRoiBreakdown = async (
+  inputs: { revenue: string; leads: string; presence: string; pain: string; planName: string; uplift: number; },
+  personality: Personality
+): Promise<string> => {
+  const prompt = `
+ROI explanation request for MSME owner.
+Revenue: ${inputs.revenue}
+Leads: ${inputs.leads}
+Digital presence: ${inputs.presence}
+Main pain: ${inputs.pain}
+Selected plan: ${inputs.planName}
+Estimated uplift: ${(inputs.uplift * 100).toFixed(0)}%
+
+Instructions:
+- Explain ROI in 3-4 short sentences in Hinglish.
+- Make the logic feel achievable and transparent.
+- Avoid hype; mention assumptions.
+- Do NOT ask follow-up questions.
+- Do NOT include any widget tags.
+`;
+  return sendTextToGemini(prompt, personality);
 };
 
 // --- Live API (Voice) Implementation ---
@@ -81,7 +155,7 @@ export const connectToLiveAgent = async (
     const sources = new Set<AudioBufferSourceNode>();
 
     const sessionPromise = ai.live.connect({
-        model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+        model: LIVE_MODEL,
         callbacks: {
             onopen: async () => {
                 const inputAudioContext = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });

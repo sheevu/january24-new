@@ -20,3 +20,5 @@ export interface Message {
 export type Personality = 'friendly' | 'formal' | 'concise' | 'detailed';
 
 export const personalities: Personality[] = ['friendly', 'formal', 'concise', 'detailed'];
+
+export type WidgetTrigger = 'roi' | 'stories' | 'lead' | 'packages';

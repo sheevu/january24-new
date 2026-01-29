@@ -1,6 +1,6 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import type { Message, Personality } from '../types';
+import type { Message, Personality, WidgetTrigger } from '../types';
 import { sendTextToGemini, connectToLiveAgent } from '../services/geminiService';
 import { UserIcon } from './icons/UserIcon';
 import { VgiIcon } from './icons/VgiIcon';
@@ -17,9 +17,10 @@ type LiveSession = {
 interface ChatInterfaceProps {
     personality: Personality;
     onAddToCart?: (item: string) => void;
+    onWidgetTrigger?: (triggers: WidgetTrigger[]) => void;
 }
 
-const ChatInterface: React.FC<ChatInterfaceProps> = ({ personality, onAddToCart }) => {
+const ChatInterface: React.FC<ChatInterfaceProps> = ({ personality, onAddToCart, onWidgetTrigger }) => {
     const [messages, setMessages] = useState<Message[]>([
         { 
             id: '1', 
@@ -43,10 +44,35 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ personality, onAddToCart 
     const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     useEffect(() => scrollToBottom(), [messages]);
 
+    const extractWidgetTriggers = (text: string) => {
+        const triggers = new Set<WidgetTrigger>();
+        const tagMatches = text.match(/\[WIDGET:(ROI|STORIES|LEAD|PACKAGES)\]/g) || [];
+        for (const tag of tagMatches) {
+            if (tag.includes('ROI')) triggers.add('roi');
+            if (tag.includes('STORIES')) triggers.add('stories');
+            if (tag.includes('LEAD')) triggers.add('lead');
+            if (tag.includes('PACKAGES')) triggers.add('packages');
+        }
+        const cleanText = text.replace(/\[WIDGET:(ROI|STORIES|LEAD|PACKAGES)\]/g, '').trim();
+        return { cleanText, triggers: Array.from(triggers) };
+    };
+
     const parseMessage = (text: string) => {
         const cardMatch = text.match(/\[CARD:(STARTER|GROWTH|ENTERPRISE|CORE|CONNECT)\]/);
-        const cleanText = text.replace(/\[CARD:.*?\]/g, '').trim();
+        const withoutCards = text.replace(/\[CARD:.*?\]/g, '');
+        const { cleanText } = extractWidgetTriggers(withoutCards);
         return { cleanText, card: cardMatch ? cardMatch[1] : null };
+    };
+
+    const detectTriggerFromUserText = (text: string) => {
+        const triggers = new Set<WidgetTrigger>();
+        const lower = text.toLowerCase();
+        if (lower.includes('compare')) triggers.add('packages');
+        if (lower.includes('saving') || lower.includes('savings')) triggers.add('roi');
+        if (lower.includes('story') || lower.includes('stories')) triggers.add('stories');
+        if (lower.includes('roi')) triggers.add('roi');
+        if (lower.includes('lead') || lower.includes('leads')) triggers.add('lead');
+        return Array.from(triggers);
     };
 
     const handleSend = async (overrideText?: string) => {
@@ -59,10 +85,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ personality, onAddToCart 
         if (!overrideText) setInput('');
         setIsLoading(true);
         setProcessingStage(`LEEILA is strategizing (${personality} mode)...`);
+        const userTriggers = detectTriggerFromUserText(textToSend);
+        if (userTriggers.length) onWidgetTrigger?.(userTriggers);
 
         try {
             const responseText = await sendTextToGemini(textToSend, personality);
-            const modelMessage: Message = { id: (Date.now() + 1).toString(), role: 'model', text: responseText };
+            const { cleanText, triggers } = extractWidgetTriggers(responseText);
+            if (triggers.length) onWidgetTrigger?.(triggers);
+            const modelMessage: Message = { id: (Date.now() + 1).toString(), role: 'model', text: cleanText };
             setMessages(prev => [...prev, modelMessage]);
         } catch (error) {
             setMessages(prev => [...prev, { id: 'err', role: 'system', text: 'Error: Connection lost. Our success team is on it.' }]);
