@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import Header from './components/Header';
 import AiAgents from './components/AiAgents';
 
@@ -13,6 +14,7 @@ const App: React.FC = () => {
       <footer className="text-center py-6 text-sm text-gray-500">
         <p>LEEILA AI by Sudarshan AI Labs &copy; 2024. All rights reserved.</p>
       </footer>
+      <Analytics />
     </div>
   );
 };
